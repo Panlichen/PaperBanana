@@ -39,7 +39,7 @@ class RetrieverAgent(BaseAgent):
             self.system_prompt = PLOT_RETRIEVER_AGENT_SYSTEM_PROMPT
             self.task_config = {
                 "task_name": "plot",
-                "ref_limit": None,  # No limit for plots
+                "ref_limit": 20,  # Limit to first 20 to reduce input size
                 "target_labels": ["Visual Intent", "Raw Data"],
                 "candidate_labels": ["Plot ID", "Visual Intent", "Raw Data"],
                 "candidate_type": "Plot",
@@ -50,7 +50,7 @@ class RetrieverAgent(BaseAgent):
             self.system_prompt = DIAGRAM_RETRIEVER_AGENT_SYSTEM_PROMPT
             self.task_config = {
                 "task_name": "diagram",
-                "ref_limit": 200,  # Limit to first 200
+                "ref_limit": 20,  # Limit to first 20 to reduce input size
                 "target_labels": ["Caption", "Methodology section"],
                 "candidate_labels": ["Diagram ID", "Caption", "Methodology section"],
                 "candidate_type": "Diagram",
@@ -159,18 +159,60 @@ class RetrieverAgent(BaseAgent):
         user_prompt += f"Now, based on the Target Input and the Candidate Pool, {cfg['instruction_suffix']}"
         content_list = [{"type": "text", "text": user_prompt}]
         
-        response_list = await generation_utils.call_gemini_with_retry_async(
-            model_name=self.model_name,
-            contents=content_list,
-            config=types.GenerateContentConfig(
-                system_instruction=self.system_prompt,
-                temperature=self.exp_config.temperature,
-                candidate_count=1,
-                max_output_tokens=50000,
-            ),
-            max_attempts=5,
-            retry_delay=30,
-        )
+        # Use SiliconFlow as default if model_name is empty or not specified
+        if not self.model_name:
+            response_list = await generation_utils.call_siliconflow_with_retry_async(
+                model_name="",
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 50000000,
+                },
+                max_attempts=5,
+                retry_delay=30,
+            )
+        elif "gemini" in self.model_name:
+            response_list = await generation_utils.call_gemini_with_retry_async(
+                model_name=self.model_name,
+                contents=content_list,
+                config=types.GenerateContentConfig(
+                    system_instruction=self.system_prompt,
+                    temperature=self.exp_config.temperature,
+                    candidate_count=1,
+                    max_output_tokens=50000,
+                ),
+                max_attempts=5,
+                retry_delay=30,
+            )
+        elif "siliconflow" in self.model_name or "deepseek" in self.model_name:
+            response_list = await generation_utils.call_siliconflow_with_retry_async(
+                model_name=self.model_name,
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 50000000,
+                },
+                max_attempts=5,
+                retry_delay=30,
+            )
+        else:
+            # Fallback to SiliconFlow if model is not recognized
+            response_list = await generation_utils.call_siliconflow_with_retry_async(
+                model_name="",
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 50000000,
+                },
+                max_attempts=5,
+                retry_delay=30,
+            )
         
         # Parse the retrieval result (migrated from get_references.py)
         raw_response = response_list[0].strip()

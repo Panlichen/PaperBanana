@@ -100,18 +100,60 @@ class PlannerAgent(BaseAgent):
 
         content_list.append({"type": "text", "text": user_prompt})
 
-        response_list = await generation_utils.call_gemini_with_retry_async(
-            model_name=self.model_name,
-            contents=content_list,
-            config=types.GenerateContentConfig(
-                system_instruction=self.system_prompt,
-                temperature=self.exp_config.temperature,
-                candidate_count=1,
-                max_output_tokens=50000,
-            ),
-            max_attempts=5,
-            retry_delay=5,
-        )
+        # Use SiliconFlow as default if model_name is empty or not specified
+        if not self.model_name:
+            response_list = await generation_utils.call_siliconflow_with_retry_async(
+                model_name="",
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 50000000,
+                },
+                max_attempts=5,
+                retry_delay=5,
+            )
+        elif "gemini" in self.model_name:
+            response_list = await generation_utils.call_gemini_with_retry_async(
+                model_name=self.model_name,
+                contents=content_list,
+                config=types.GenerateContentConfig(
+                    system_instruction=self.system_prompt,
+                    temperature=self.exp_config.temperature,
+                    candidate_count=1,
+                    max_output_tokens=50000,
+                ),
+                max_attempts=5,
+                retry_delay=5,
+            )
+        elif "siliconflow" in self.model_name or "deepseek" in self.model_name:
+            response_list = await generation_utils.call_siliconflow_with_retry_async(
+                model_name=self.model_name,
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 50000000,
+                },
+                max_attempts=5,
+                retry_delay=5,
+            )
+        else:
+            # Fallback to SiliconFlow if model is not recognized
+            response_list = await generation_utils.call_siliconflow_with_retry_async(
+                model_name="",
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 50000000,
+                },
+                max_attempts=5,
+                retry_delay=5,
+            )
         
         for idx, response in enumerate(response_list):
             data[f"target_{cfg['task_name']}_desc{idx}"] = response.strip()

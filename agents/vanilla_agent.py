@@ -124,7 +124,7 @@ class VanillaAgent(BaseAgent):
             "system_instruction": self.system_prompt,
             "temperature": self.exp_config.temperature,
             "candidate_count": 1,
-            "max_output_tokens": 50000,
+            "max_output_tokens": 50000000,
         }
         
         if cfg["use_image_generation"]:
@@ -134,7 +134,22 @@ class VanillaAgent(BaseAgent):
                 image_size="1k",
             )
         
-        if "gemini" in self.model_name:
+        # Use SiliconFlow as default if model_name is empty or not specified
+        if not self.model_name:
+            # SiliconFlow for text generation (plot code)
+            response_list = await generation_utils.call_siliconflow_with_retry_async(
+                model_name="",
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 50000000,
+                },
+                max_attempts=5,
+                retry_delay=30,
+            )
+        elif "gemini" in self.model_name:
             response_list = await generation_utils.call_gemini_with_retry_async(
                 model_name=self.model_name,
                 contents=content_list,
@@ -156,8 +171,34 @@ class VanillaAgent(BaseAgent):
                 max_attempts=5,
                 retry_delay=30,
             )
+        elif "siliconflow" in self.model_name or "deepseek" in self.model_name:
+            # SiliconFlow for text generation (plot code)
+            response_list = await generation_utils.call_siliconflow_with_retry_async(
+                model_name=self.model_name,
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 50000000,
+                },
+                max_attempts=5,
+                retry_delay=30,
+            )
         else:
-            raise ValueError(f"Unsupported model: {self.model_name}")
+            # Fallback to SiliconFlow if model is not recognized
+            response_list = await generation_utils.call_siliconflow_with_retry_async(
+                model_name="",
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 50000000,
+                },
+                max_attempts=5,
+                retry_delay=30,
+            )
         
         output_key = f"vanilla_{cfg['task_name']}_base64_jpg"
         if cfg["use_image_generation"]:

@@ -75,7 +75,7 @@ class VisualizerAgent(BaseAgent):
                 "task_name": "plot",
                 "use_image_generation": False,  # Use code generation instead
                 "prompt_template": "Use python matplotlib to generate a statistical plot based on the following detailed description: {desc}\n Only provide the code without any explanations. Code:",
-                "max_output_tokens": 50000,
+                "max_output_tokens": 50000000,
             }
             # The code below is for applying image generation models to statistics plots:
             # self.model_name = self.exp_config.image_model_name
@@ -96,7 +96,7 @@ class VisualizerAgent(BaseAgent):
                 "task_name": "diagram",
                 "use_image_generation": True,  # Use direct image generation
                 "prompt_template": "Render an image based on the following detailed description: {desc}\n Note that do not include figure titles in the image. Diagram: ",
-                "max_output_tokens": 50000,
+                "max_output_tokens": 50000000,
             }
 
     def __del__(self):
@@ -161,7 +161,22 @@ class VisualizerAgent(BaseAgent):
                     image_size="1k",
                 )
             
-            if "gemini" in self.model_name:
+            # Use SiliconFlow as default if model_name is empty or not specified
+            if not self.model_name:
+                # SiliconFlow for text generation (plot code)
+                response_list = await generation_utils.call_siliconflow_with_retry_async(
+                    model_name="",
+                    contents=content_list,
+                    config={
+                        "system_prompt": self.system_prompt,
+                        "temperature": self.exp_config.temperature,
+                        "candidate_num": 1,
+                        "max_output_tokens": cfg["max_output_tokens"],
+                    },
+                    max_attempts=5,
+                    retry_delay=30,
+                )
+            elif "gemini" in self.model_name:
                 response_list = await generation_utils.call_gemini_with_retry_async(
                     model_name=self.model_name,
                     contents=content_list,
@@ -183,8 +198,34 @@ class VisualizerAgent(BaseAgent):
                     max_attempts=5,
                     retry_delay=30,
                 )
+            elif "siliconflow" in self.model_name or "deepseek" in self.model_name:
+                # SiliconFlow for text generation (plot code)
+                response_list = await generation_utils.call_siliconflow_with_retry_async(
+                    model_name=self.model_name,
+                    contents=content_list,
+                    config={
+                        "system_prompt": self.system_prompt,
+                        "temperature": self.exp_config.temperature,
+                        "candidate_num": 1,
+                        "max_output_tokens": cfg["max_output_tokens"],
+                    },
+                    max_attempts=5,
+                    retry_delay=30,
+                )
             else:
-                raise ValueError(f"Unsupported model: {self.model_name}")
+                # Fallback to SiliconFlow if model is not recognized
+                response_list = await generation_utils.call_siliconflow_with_retry_async(
+                    model_name="",
+                    contents=content_list,
+                    config={
+                        "system_prompt": self.system_prompt,
+                        "temperature": self.exp_config.temperature,
+                        "candidate_num": 1,
+                        "max_output_tokens": cfg["max_output_tokens"],
+                    },
+                    max_attempts=5,
+                    retry_delay=30,
+                )
             
             if not response_list or not response_list[0]:
                 continue

@@ -77,18 +77,60 @@ class PolishAgent(BaseAgent):
         ]
 
         try:
-            response_list = await generation_utils.call_gemini_with_retry_async(
-                model_name=self.text_model_name,
-                contents=content_list,
-                config=types.GenerateContentConfig(
-                    system_instruction=self.suggestion_system_prompt,
-                    temperature=1,
-                    candidate_count=1,
-                    max_output_tokens=50000,
-                ),
-                max_attempts=3,
-                retry_delay=10,
-            )
+            # Use SiliconFlow as default if model_name is empty or not specified
+            if not self.text_model_name:
+                response_list = await generation_utils.call_siliconflow_with_retry_async(
+                    model_name="",
+                    contents=content_list,
+                    config={
+                        "system_prompt": self.suggestion_system_prompt,
+                        "temperature": 1,
+                        "candidate_num": 1,
+                        "max_completion_tokens": 50000000,
+                    },
+                    max_attempts=3,
+                    retry_delay=10,
+                )
+            elif "gemini" in self.text_model_name:
+                response_list = await generation_utils.call_gemini_with_retry_async(
+                    model_name=self.text_model_name,
+                    contents=content_list,
+                    config=types.GenerateContentConfig(
+                        system_instruction=self.suggestion_system_prompt,
+                        temperature=1,
+                        candidate_count=1,
+                        max_output_tokens=50000,
+                    ),
+                    max_attempts=3,
+                    retry_delay=10,
+                )
+            elif "siliconflow" in self.text_model_name or "deepseek" in self.text_model_name:
+                response_list = await generation_utils.call_siliconflow_with_retry_async(
+                    model_name=self.text_model_name,
+                    contents=content_list,
+                    config={
+                        "system_prompt": self.suggestion_system_prompt,
+                        "temperature": 1,
+                        "candidate_num": 1,
+                        "max_completion_tokens": 50000000,
+                    },
+                    max_attempts=3,
+                    retry_delay=10,
+                )
+            else:
+                # Fallback to SiliconFlow if model is not recognized
+                response_list = await generation_utils.call_siliconflow_with_retry_async(
+                    model_name="",
+                    contents=content_list,
+                    config={
+                        "system_prompt": self.suggestion_system_prompt,
+                        "temperature": 1,
+                        "candidate_num": 1,
+                        "max_completion_tokens": 50000000,
+                    },
+                    max_attempts=3,
+                    retry_delay=10,
+                )
             return response_list[0] if response_list else ""
         except Exception as e:
             print(f"❌ Error during suggestion generation: {e}")

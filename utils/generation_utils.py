@@ -75,6 +75,22 @@ else:
     print("Warning: Could not initialize OpenAI Client. Missing credentials.")
     openai_client = None
 
+# SiliconFlow client
+siliconflow_api_key = get_config_val("api_keys", "siliconflow_api_key", "SILICONFLOW_API_KEY", "")
+siliconflow_api_url = get_config_val("siliconflow", "api_url", "LLM_URL", "https://api.siliconflow.cn/v1")
+siliconflow_model = get_config_val("siliconflow", "model", "MODEL", "Pro/deepseek-ai/DeepSeek-V3.2")
+
+if siliconflow_api_key:
+    # SiliconFlow uses the same API format as OpenAI, so we can use the same client
+    siliconflow_client = AsyncOpenAI(
+        api_key=siliconflow_api_key,
+        base_url=siliconflow_api_url
+    )
+    print("Initialized SiliconFlow Client with API Key")
+else:
+    print("Warning: Could not initialize SiliconFlow Client. Missing credentials.")
+    siliconflow_client = None
+
 
 
 def _convert_to_gemini_parts(contents: List[Dict[str, Any]]) -> List[types.Part]:
@@ -275,7 +291,7 @@ async def call_claude_with_retry_async(
             error_str = str(e).lower()
             context_msg = f" for {error_context}" if error_context else ""
             print(
-                f"Validation attempt {attempt + 1} failed{context_msg}: {error_str}. Retrying in {retry_delay} seconds..."
+                f"Claude Validation attempt {attempt + 1} failed{context_msg}: {error_str}. Retrying in {retry_delay} seconds..."
             )
             if attempt < max_attempts - 1:
                 await asyncio.sleep(retry_delay)
@@ -349,6 +365,7 @@ async def call_openai_with_retry_async(
                 ],
                 temperature=temperature,
                 max_completion_tokens=max_completion_tokens,
+                # max_prompt_tokens=163840000,  # 扩大 1000 倍
             )
             # If we reach here, the input is valid.
             response_text_list.append(first_response.choices[0].message.content)
@@ -359,7 +376,7 @@ async def call_openai_with_retry_async(
             error_str = str(e).lower()
             context_msg = f" for {error_context}" if error_context else ""
             print(
-                f"Validation attempt {attempt + 1} failed{context_msg}: {error_str}. Retrying in {retry_delay} seconds..."
+                f"OpenAI Validation attempt {attempt + 1} failed{context_msg}: {error_str}. Retrying in {retry_delay} seconds..."
             )
             if attempt < max_attempts - 1:
                 await asyncio.sleep(retry_delay)
@@ -387,6 +404,7 @@ async def call_openai_with_retry_async(
                 ],
                 temperature=temperature,
                 max_completion_tokens=max_completion_tokens,
+                # max_prompt_tokens=163840000,  # 扩大 1000 倍
             )
             for _ in range(remaining_candidates)
         ]
@@ -454,3 +472,98 @@ async def call_openai_image_generation_with_retry_async(
                 return ["Error"]
 
     return ["Error"]
+
+
+async def call_siliconflow_with_retry_async(
+    model_name, contents, config, max_attempts=5, retry_delay=30, error_context=""
+):
+    """
+    ASYNC: Call SiliconFlow API with asynchronous retry logic.
+    SiliconFlow uses the same API format as OpenAI, so this is similar to the OpenAI implementation.
+    """
+    if siliconflow_client is None:
+        raise RuntimeError(
+            "SiliconFlow client was not initialized: missing API key. "
+            "Please set SILICONFLOW_API_KEY in environment, or configure api_keys.siliconflow_api_key in configs/model_config.yaml."
+        )
+    
+    system_prompt = config["system_prompt"]
+    temperature = config["temperature"]
+    candidate_num = config["candidate_num"]
+    # max_completion_tokens = config["max_completion_tokens"]
+    max_completion_tokens = 1000000000
+    response_text_list = []
+
+    # --- Preparation Phase --- 
+    # Convert to the OpenAI-specific format (same as SiliconFlow)
+    current_contents = contents
+
+    # --- Validation and Remediation Phase ---
+    # We loop until we get a single successful response, proving the input is valid.
+    is_input_valid = False
+    for attempt in range(max_attempts):
+        try:
+            siliconflow_contents = _convert_to_openai_format(current_contents)
+            # Attempt to generate the very first candidate.
+            selected_model = siliconflow_model
+            print(f"Using SiliconFlow model: {selected_model}")
+            first_response = await siliconflow_client.chat.completions.create(
+                model=selected_model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": siliconflow_contents}
+                ],
+                temperature=temperature,
+                max_completion_tokens=max_completion_tokens,
+            )
+            # If we reach here, the input is valid.
+            response_text_list.append(first_response.choices[0].message.content)
+            is_input_valid = True
+            break  # Exit the validation loop
+
+        except Exception as e:
+            error_str = str(e).lower()
+            context_msg = f" for {error_context}" if error_context else ""
+            print(
+                f"Silicon Validation attempt {attempt + 1} failed{context_msg}: {error_str}. Retrying in {retry_delay} seconds..."
+            )
+            if attempt < max_attempts - 1:
+                await asyncio.sleep(retry_delay)
+
+    # --- Sampling Phase ---
+    if not is_input_valid:
+        print(
+            f"Error: All {max_attempts} attempts failed to validate the input{context_msg}. Returning errors."
+        )
+        return ["Error"] * candidate_num
+
+    # We already have 1 successful candidate, now generate the rest.
+    remaining_candidates = candidate_num - 1
+    if remaining_candidates > 0:
+        print(
+            f"Input validated. Now generating remaining {remaining_candidates} candidates..."
+        )
+        valid_siliconflow_contents = _convert_to_openai_format(current_contents)
+        tasks = [
+            siliconflow_client.chat.completions.create(
+                model=model_name or siliconflow_model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": valid_siliconflow_contents}
+                ],
+                temperature=temperature,
+                max_completion_tokens=max_completion_tokens,
+                # max_prompt_tokens=163840000,  # 扩大 1000 倍
+            )
+            for _ in range(remaining_candidates)
+        ]
+
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for res in results:
+            if isinstance(res, Exception):
+                print(f"Error generating a subsequent candidate: {res}")
+                response_text_list.append("Error")
+            else:
+                response_text_list.append(res.choices[0].message.content)
+
+    return response_text_list

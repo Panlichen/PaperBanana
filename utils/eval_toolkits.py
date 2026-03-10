@@ -28,6 +28,7 @@ from utils.generation_utils import (
     call_gemini_with_retry_async,
     call_claude_with_retry_async,
     call_openai_with_retry_async,
+    call_siliconflow_with_retry_async,
 )
 
 # Prompt mapping: task_name -> eval_dim -> system_prompt
@@ -167,7 +168,21 @@ async def _run_single_eval_ref(
     valid_winners = ["Human", "Model", "Both are good", "Both are bad"]
     
     try:
-        if "gemini" in model_name:
+        # Use SiliconFlow as default if model_name is empty or not specified
+        if not model_name:
+            response_text_list = await call_siliconflow_with_retry_async(
+                model_name="",
+                contents=content_list,
+                config={
+                    "system_prompt": sys_prompt,
+                    "temperature": 1,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 10000000,
+                },
+                max_attempts=5,
+                retry_delay=30,
+            )
+        elif "gemini" in model_name:
             response_text_list = await call_gemini_with_retry_async(
                 model_name=model_name,
                 contents=content_list,
@@ -186,20 +201,34 @@ async def _run_single_eval_ref(
                     "system_prompt": sys_prompt,
                     "temperature": 1,
                     "candidate_num": 1,
-                    "max_completion_tokens": 10000,
+                    "max_completion_tokens": 10000000,
                 },
                 max_attempts=5,
                 retry_delay=30,
             )
-        else:
-            response_text_list = await call_claude_with_retry_async(
+        elif "siliconflow" in model_name or "deepseek" in model_name:
+            response_text_list = await call_siliconflow_with_retry_async(
                 model_name=model_name,
                 contents=content_list,
                 config={
                     "system_prompt": sys_prompt,
                     "temperature": 1,
                     "candidate_num": 1,
-                    "max_output_tokens": 10000,
+                    "max_completion_tokens": 10000000,
+                },
+                max_attempts=5,
+                retry_delay=30,
+            )
+        else:
+            # Fallback to SiliconFlow if model is not recognized
+            response_text_list = await call_siliconflow_with_retry_async(
+                model_name="",
+                contents=content_list,
+                config={
+                    "system_prompt": sys_prompt,
+                    "temperature": 1,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 10000000,
                 },
                 max_attempts=5,
                 retry_delay=30,

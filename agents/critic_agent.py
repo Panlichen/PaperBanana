@@ -120,7 +120,7 @@ class CriticAgent(BaseAgent):
                 system_instruction=self.system_prompt,
                 temperature=self.exp_config.temperature,
                 candidate_count=1,
-                max_output_tokens=50000,
+                max_output_tokens=50000000,
             ),
             max_attempts=5,
             retry_delay=5,
