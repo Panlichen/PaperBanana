@@ -77,18 +77,34 @@ class PolishAgent(BaseAgent):
         ]
 
         try:
-            response_list = await generation_utils.call_gemini_with_retry_async(
-                model_name=self.text_model_name,
-                contents=content_list,
-                config=types.GenerateContentConfig(
-                    system_instruction=self.suggestion_system_prompt,
-                    temperature=1,
-                    candidate_count=1,
-                    max_output_tokens=50000,
-                ),
-                max_attempts=3,
-                retry_delay=10,
-            )
+            if "gemini" in self.text_model_name:
+                response_list = await generation_utils.call_gemini_with_retry_async(
+                    model_name=self.text_model_name,
+                    contents=content_list,
+                    config=types.GenerateContentConfig(
+                        system_instruction=self.suggestion_system_prompt,
+                        temperature=1,
+                        candidate_count=1,
+                        max_output_tokens=50000,
+                    ),
+                    max_attempts=3,
+                    retry_delay=10,
+                )
+            elif "gpt" in self.text_model_name:
+                response_list = await generation_utils.call_openai_with_retry_async(
+                    model_name=self.text_model_name,
+                    contents=content_list,
+                    config={
+                        "system_prompt": self.suggestion_system_prompt,
+                        "temperature": 1,
+                        "candidate_num": 1,
+                        "max_completion_tokens": 50000,
+                    },
+                    max_attempts=3,
+                    retry_delay=10,
+                )
+            else:
+                raise ValueError(f"Unsupported model: {self.text_model_name}")
             return response_list[0] if response_list else ""
         except Exception as e:
             print(f"❌ Error during suggestion generation: {e}")
@@ -163,23 +179,42 @@ class PolishAgent(BaseAgent):
         
         # Generate polished image
         try:
-            response_list = await generation_utils.call_gemini_with_retry_async(
-                model_name=self.image_model_name,
-                contents=content_list,
-                config=types.GenerateContentConfig(
-                    system_instruction=self.system_prompt, # Use the simpler task definition prompt
-                    temperature=self.exp_config.temperature,
-                    candidate_count=1,
-                    max_output_tokens=50000,
-                    response_modalities=["IMAGE"],
-                    image_config=types.ImageConfig(
-                        aspect_ratio=data.get("additional_info", {}).get("rounded_ratio", "16:9"),
-                        image_size="1k",
+            if "gemini" in self.image_model_name:
+                response_list = await generation_utils.call_gemini_with_retry_async(
+                    model_name=self.image_model_name,
+                    contents=content_list,
+                    config=types.GenerateContentConfig(
+                        system_instruction=self.system_prompt, # Use the simpler task definition prompt
+                        temperature=self.exp_config.temperature,
+                        candidate_count=1,
+                        max_output_tokens=50000,
+                        response_modalities=["IMAGE"],
+                        image_config=types.ImageConfig(
+                            aspect_ratio=data.get("additional_info", {}).get("rounded_ratio", "16:9"),
+                            image_size="1k",
+                        ),
                     ),
-                ),
-                max_attempts=5,
-                retry_delay=30,
-            )
+                    max_attempts=5,
+                    retry_delay=30,
+                )
+            elif "gpt-image" in self.image_model_name:
+                # Extract prompt from content list
+                prompt = user_prompt
+                image_config = {
+                    "size": "1536x1024",
+                    "quality": "high",
+                    "background": "opaque",
+                    "output_format": "png",
+                }
+                response_list = await generation_utils.call_openai_image_generation_with_retry_async(
+                    model_name=self.image_model_name,
+                    prompt=prompt,
+                    config=image_config,
+                    max_attempts=5,
+                    retry_delay=30,
+                )
+            else:
+                raise ValueError(f"Unsupported image model: {self.image_model_name}")
             
             if response_list and response_list[0]:
                 # Convert PNG to JPG

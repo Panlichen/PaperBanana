@@ -75,18 +75,34 @@ class StylistAgent(BaseAgent):
         content_list = [{"type": "text", "text": user_prompt}]
 
         # Generate response
-        response_list = await generation_utils.call_gemini_with_retry_async(
-            model_name=self.model_name,
-            contents=content_list,
-            config=types.GenerateContentConfig(
-                system_instruction=self.system_prompt,
-                temperature=self.exp_config.temperature,
-                candidate_count=1,
-                max_output_tokens=50000,
-            ),
-            max_attempts=5,
-            retry_delay=5,
-        )
+        if "gemini" in self.model_name:
+            response_list = await generation_utils.call_gemini_with_retry_async(
+                model_name=self.model_name,
+                contents=content_list,
+                config=types.GenerateContentConfig(
+                    system_instruction=self.system_prompt,
+                    temperature=self.exp_config.temperature,
+                    candidate_count=1,
+                    max_output_tokens=50000,
+                ),
+                max_attempts=5,
+                retry_delay=5,
+            )
+        elif "gpt" in self.model_name:
+            response_list = await generation_utils.call_openai_with_retry_async(
+                model_name=self.model_name,
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "candidate_num": 1,
+                    "max_completion_tokens": 50000,
+                },
+                max_attempts=5,
+                retry_delay=5,
+            )
+        else:
+            raise ValueError(f"Unsupported model: {self.model_name}")
         
         data[output_desc_key] = response_list[0]
 
